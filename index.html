@@ -281,6 +281,11 @@ input,textarea,select{max-width:100%}
 .link-dialog h2{font-size:1.2rem;margin-top:0}
 .link-dialog p,.link-dialog label{font-size:.875rem}
 .link-dialog input{margin:8px 0 16px}
+/* ---------- 1면 캡처: 촬영할 때만 쓰는 임시 배치(복제 화면에만 붙음) ---------- */
+.cap-on .strip,.cap-on #linkStatus,.cap-on #linkDialog{display:none!important}
+.cap-on main{padding-bottom:26px}
+.cap-on .rest>*:nth-child(n+5){display:none!important}
+.cap-on *:focus{outline:none!important}
 /* Compact mobile reading: reduce text and vertical rhythm, retain touch targets. */
 @media (max-width:959px){
   .masthead{padding:10px 0 8px}
@@ -332,6 +337,7 @@ input,textarea,select{max-width:100%}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A5750" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input type="search" id="q" placeholder="전체 기간 검색 (두 글자 이상)" autocomplete="off">
       </label>
+      <button type="button" class="btn-line" id="shotBtn" data-act="shot-cover" title="제호부터 1면과 4열 기사 첫 줄까지 한 장으로 캡처">📷 1면 캡처</button>
       <button type="button" class="btn-line" id="copyLinkBtn" data-act="copy-link">링크 복사</button>
       <button type="button" class="btn-line" id="trashBtn" data-act="trash-list" hidden>휴지통</button>
       <button type="button" class="btn-line" id="logoutBtn" data-act="logout" hidden>로그아웃</button>
@@ -746,6 +752,7 @@ input,textarea,select{max-width:100%}
   // 8. 화면 그리기
   // =====================================================================
   function render() {
+    $('#shotBtn').hidden = state.view !== 'front';
     $('#trashBtn').hidden = DEMO || !getKey();
     $('#logoutBtn').hidden = DEMO || !getKey();
     $('#modeNote').textContent = DEMO ? '※ 샘플 모드: API_URL 을 설정하면 구글시트 데이터가 표시됩니다' : '';
@@ -1146,6 +1153,15 @@ input,textarea,select{max-width:100%}
   }
   // Canonical public URL: keep the current route, exclude WebView/cache query parameters.
   let linkStatusTimer;
+  // 화면 아래쪽 안내 토스트 (1면에서도 보임)
+  function toast(text, ms) {
+    const status = $('#linkStatus');
+    if (!status) return;
+    clearTimeout(linkStatusTimer);
+    status.textContent = text;
+    status.hidden = false;
+    linkStatusTimer = setTimeout(function () { status.hidden = true; }, ms || 3000);
+  }
   async function copyPageLink() {
     const url = 'https://jskimlam.github.io/news-insight/' + (location.hash || '#/');
     const button = $('#copyLinkBtn');
@@ -1155,9 +1171,7 @@ input,textarea,select{max-width:100%}
     const status = $('#linkStatus');
     clearTimeout(linkStatusTimer);
     if (ok) {
-      status.textContent = '현재 페이지 링크를 복사했습니다.';
-      status.hidden = false;
-      linkStatusTimer = setTimeout(function () { status.hidden = true; }, 3000);
+      toast('현재 페이지 링크를 복사했습니다.');
     } else {
       status.hidden = true;
       const input = $('#shareLink'), dialog = $('#linkDialog');
@@ -1166,6 +1180,107 @@ input,textarea,select{max-width:100%}
       input.focus(); input.select();
     }
   }
+  // =====================================================================
+  // 9-1. 1면 캡처 (제호 ~ 1면 메인 + 4열 기사 첫 줄)
+  //   - 화면 크기와 상관없이 데스크톱 판형(폭 1360px)으로 다시 배치해 찍는다.
+  //   - 결과 PNG는 PC 브라우저를 70%로 줄여 찍은 것과 같은 폭(1000px)으로 맞춘다.
+  // =====================================================================
+  const SHOT_W = 1360;   // 다시 배치할 판형 폭 (PC 브라우저 100% 배율과 같은 폭)
+  const SHOT_OUT = 1000; // 저장할 PNG 폭 (70% 축소 캡처와 같은 느낌)
+  const SHOT_LIB = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+  let shotLoading = null;
+  // 캡처 도구는 처음 누를 때만 불러옴
+  function loadShotLib() {
+    if (window.html2canvas) return Promise.resolve(window.html2canvas);
+    if (shotLoading) return shotLoading;
+    shotLoading = new Promise(function (resolve, reject) {
+      const s = document.createElement('script');
+      s.src = SHOT_LIB; s.async = true;
+      s.onload = function () {
+        if (window.html2canvas) resolve(window.html2canvas);
+        else { shotLoading = null; reject(new Error('캡처 도구를 불러오지 못했습니다.')); }
+      };
+      s.onerror = function () { shotLoading = null; reject(new Error('캡처 도구를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.')); };
+      document.head.appendChild(s);
+    });
+    return shotLoading;
+  }
+  // 1면을 한 장의 PNG(Blob)로 만든다
+  async function makeCoverBlob() {
+    const h2c = await loadShotLib();
+    // 글꼴(Noto Serif KR)이 준비되기 전에 찍히지 않도록 먼저 기다린다
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { /* 무시 */ }
+    const canvas = await h2c(document.querySelector('.wrap'), {
+      backgroundColor: '#F3F0E8',
+      windowWidth: SHOT_W,     // 복제 화면 자체를 1360px 폭으로 다시 배치
+      windowHeight: 1600,
+      scale: 2,                // 크게 그린 뒤 줄여서 글자를 선명하게
+      useCORS: true,
+      logging: false,
+      onclone: async function (doc) {
+        doc.documentElement.classList.add('cap-on');
+        const bar = doc.getElementById('linkStatus'); if (bar) bar.hidden = true;
+        // 복제 화면에서도 웹글꼴이 적용된 뒤에 재도록
+        try { await Promise.race([doc.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]); } catch (e) { /* 무시 */ }
+      }
+    });
+    const out = document.createElement('canvas');
+    out.width = Math.min(SHOT_OUT, canvas.width);
+    out.height = Math.round(canvas.height * out.width / canvas.width);
+    const ctx = out.getContext('2d');
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = '#F3F0E8'; ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(canvas, 0, 0, out.width, out.height);
+    return await new Promise(function (resolve, reject) {
+      out.toBlob(function (b) { b ? resolve(b) : reject(new Error('이미지를 만들지 못했습니다.')); }, 'image/png');
+    });
+  }
+  // 파일로 저장 (클립보드가 막혀도 항상 동작)
+  function downloadBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+  }
+  // 버튼 하나로: 클립보드 복사 + PNG 파일 저장
+  async function captureCover() {
+    const btn = $('#shotBtn');
+    if (!btn || btn.disabled) return;
+    if (state.view !== 'front') { toast('1면에서만 캡처할 수 있습니다.'); return; }
+    if (state.loading || state.editionDate !== state.date) { toast('기사를 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.'); return; }
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = '캡처 중…';
+    const canClip = !!(navigator.clipboard && window.ClipboardItem);
+    const blobPromise = makeCoverBlob();
+    // 누른 순간의 사용자 동작을 살리기 위해 복사 요청을 먼저 걸어 둔다
+    let copyJob = null;
+    if (canClip) {
+      try { copyJob = navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]); }
+      catch (e) { copyJob = null; }
+    }
+    try {
+      const blob = await blobPromise;
+      let copied = false;
+      if (canClip) {
+        if (copyJob) { try { await copyJob; copied = true; } catch (e) { copied = false; } }
+        if (!copied) {
+          // Promise 값을 못 받는 브라우저: 완성된 이미지로 한 번 더
+          try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = true; } catch (e) { copied = false; }
+        }
+      }
+      const name = '케미칼뉴스인사이트_' + (state.date || todayStr()) + '.png';
+      downloadBlob(blob, name);
+      toast(copied
+        ? '1면을 복사했습니다. 메일에서 Ctrl+V로 붙여넣으세요. (' + name + ' 파일도 저장했습니다)'
+        : 'PNG 파일을 저장했습니다. 메일에는 파일을 끌어다 넣으세요. (' + name + ')', 8000);
+    } catch (e) {
+      toast('캡처하지 못했습니다. ' + ((e && e.message) || '잠시 뒤 다시 시도해 주세요.'), 7000);
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  }
+
   // 저장하기
   async function submitForm(force) {
     const f = readForm(); const key = getKey();
@@ -1291,6 +1406,7 @@ input,textarea,select{max-width:100%}
     const act = t.dataset.act, v = t.dataset.v;
     const ds = state.dates.map(function (d) { return d.date; });
     if (act === 'copy-link') { copyPageLink(); }
+    else if (act === 'shot-cover') { captureCover(); }
     else if (act === 'close-link') { $('#linkDialog').close(); $('#copyLinkBtn').focus(); }
     else if (act === 'tag') { state.tag = v; render(); }
     else if (act === 'impact') { state.impact = v; render(); }
