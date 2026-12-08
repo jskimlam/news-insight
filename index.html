@@ -1244,12 +1244,16 @@ input,textarea,select{max-width:100%}
     const key = chars.length + '|' + chars.slice(0, 30) + '|' + chars.slice(-30);
     if (!chars) return;
     const jobs = [];
+    // 글꼴 파일을 직접 받아 두면 복제한 화면에도 그대로 넣을 수 있다
     const add = function (name, src, weight) {
       if (capFaces[name]) return;
-      capFaces[name] = { src: src, weight: weight };
-      const face = new FontFace(name, 'url(' + src + ')', { weight: String(weight) });
-      jobs.push(face.load().then(function () { document.fonts.add(face); })
-        .catch(function () { delete capFaces[name]; /* 못 받으면 그 굵기는 건너뜀 */ }));
+      const entry = { weight: weight, buffer: null };
+      capFaces[name] = entry;
+      jobs.push(fetch(src).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+        entry.buffer = buf;
+        const face = new FontFace(name, buf, { weight: String(weight) });
+        return face.load().then(function () { document.fonts.add(face); });
+      }).catch(function () { delete capFaces[name]; /* 못 받으면 그 굵기는 건너뜀 */ }));
     };
     if (key !== capFaceKey) {
       const q = CAP_FAM.map(function (f) {
@@ -1274,8 +1278,9 @@ input,textarea,select{max-width:100%}
     if (!win || !doc.fonts) return;
     const jobs = Object.keys(capFaces).map(function (name) {
       const f = capFaces[name];
+      if (!f || !f.buffer) return null;
       try {
-        const face = new win.FontFace(name, 'url(' + f.src + ')', { weight: String(f.weight) });
+        const face = new win.FontFace(name, f.buffer.slice(0), { weight: String(f.weight) });
         return face.load().then(function () { doc.fonts.add(face); }).catch(function () { /* 무시 */ });
       } catch (e) { return null; }
     });
