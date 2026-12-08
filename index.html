@@ -1265,9 +1265,11 @@ input,textarea,select{max-width:100%}
       el.style.fontFamily = '"' + spec.prefix + '", ' + cs.fontFamily;
       const want = parseInt(cs.fontWeight, 10) || 400;
       if (want >= 600) {
-        // 가짜 굵게: 400 글꼴에 굵기를 요구하면 브라우저가 획을 굵혀 그린다
+        // 가짜 굵게: 400 글꼴에 굵기를 요구하면 브라우저가 획을 굵혀 그린다.
+        // 화면의 진짜 굵기(700·900)에 가깝게 보이도록 글자 크기에 비례해 테두리를 더한다.
         el.style.fontWeight = '900';
-        if (want >= 800) el.style.webkitTextStroke = '0.25px ' + cs.color;
+        const fs = parseFloat(cs.fontSize) || 16;
+        el.style.webkitTextStroke = ((want >= 800 ? fs * 0.03 : fs * 0.018).toFixed(2)) + 'px ' + cs.color;
       }
     });
   }
