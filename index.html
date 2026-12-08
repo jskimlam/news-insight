@@ -1282,7 +1282,7 @@ input,textarea,select{max-width:100%}
       backgroundColor: '#F3F0E8',
       windowWidth: SHOT_W,     // 복제 화면 자체를 1360px 폭으로 다시 배치
       windowHeight: 1600,
-      scale: 2,                // 크게 그린 뒤 줄여서 글자를 선명하게
+      scale: SHOT_OUT / SHOT_W, // PC 브라우저 70% 축소와 같은 크기로 바로 그린다(글자가 또렷하게)
       useCORS: true,
       logging: false,
       onclone: async function (doc) {
