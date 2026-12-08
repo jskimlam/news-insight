@@ -284,7 +284,7 @@ input,textarea,select{max-width:100%}
 /* ---------- 1면 캡처: 촬영할 때만 쓰는 임시 배치(복제 화면에만 붙음) ---------- */
 .cap-on .strip,.cap-on #linkStatus,.cap-on #linkDialog{display:none!important}
 .cap-on main{padding-bottom:26px}
-.cap-on .rest>*:nth-child(n+5){display:none!important}
+.cap-on .rest>*:nth-child(n+13){display:none!important}
 .cap-on *:focus{outline:none!important}
 /* Compact mobile reading: reduce text and vertical rhythm, retain touch targets. */
 @media (max-width:959px){
@@ -337,7 +337,7 @@ input,textarea,select{max-width:100%}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A5750" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input type="search" id="q" placeholder="전체 기간 검색 (두 글자 이상)" autocomplete="off">
       </label>
-      <button type="button" class="btn-line" id="shotBtn" data-act="shot-cover" title="제호부터 1면과 4열 기사 첫 줄까지 한 장으로 캡처">📷 1면 캡처</button>
+      <button type="button" class="btn-line" id="shotBtn" data-act="shot-cover" title="제호부터 1면과 아래 기사 3줄(4단)까지 한 장으로 캡처">📷 1면 캡처</button>
       <button type="button" class="btn-line" id="copyLinkBtn" data-act="copy-link">링크 복사</button>
       <button type="button" class="btn-line" id="trashBtn" data-act="trash-list" hidden>휴지통</button>
       <button type="button" class="btn-line" id="logoutBtn" data-act="logout" hidden>로그아웃</button>
@@ -1181,9 +1181,10 @@ input,textarea,select{max-width:100%}
     }
   }
   // =====================================================================
-  // 9-1. 1면 캡처 (제호 ~ 1면 메인 + 4열 기사 첫 줄)
+  // 9-1. 1면 캡처 (제호 ~ 1면 메인 + 4단 기사 3줄)
   //   - 화면 크기와 상관없이 데스크톱 판형(폭 1360px)으로 다시 배치해 찍는다.
-  //   - 결과 PNG는 PC 브라우저를 70%로 줄여 찍은 것과 같은 폭(1000px)으로 맞춘다.
+  //   - 결과 PNG는 PC 브라우저를 70%로 줄여 찍은 것과 같은 폭(1000px)으로 맞추고,
+  //     둘레에 신문 같은 2중 테두리를 캔버스에 직접 그린다(html2canvas inset 그림자 버그 회피).
   // =====================================================================
   const SHOT_W = 1360;   // 다시 배치할 판형 폭 (PC 브라우저 100% 배율과 같은 폭)
   const SHOT_OUT = 1000; // 저장할 PNG 폭 (70% 축소 캡처와 같은 느낌)
@@ -1232,13 +1233,22 @@ input,textarea,select{max-width:100%}
         try { await Promise.race([doc.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]); } catch (e) { /* 무시 */ }
       }
     });
+    const cw = Math.min(SHOT_OUT, canvas.width);
+    const ch = Math.round(canvas.height * cw / canvas.width);
+    const pad = 24;
     const out = document.createElement('canvas');
-    out.width = Math.min(SHOT_OUT, canvas.width);
-    out.height = Math.round(canvas.height * out.width / canvas.width);
+    out.width = cw + pad * 2;
+    out.height = ch + pad * 2;
     const ctx = out.getContext('2d');
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#F3F0E8'; ctx.fillRect(0, 0, out.width, out.height);
-    ctx.drawImage(canvas, 0, 0, out.width, out.height);
+    ctx.drawImage(canvas, pad, pad, cw, ch);
+    // 신문 같은 2중 테두리 (바깥 3px + 안쪽 1px)
+    ctx.strokeStyle = '#1C1917';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(11.5, 11.5, out.width - 23, out.height - 23);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(16.5, 16.5, out.width - 33, out.height - 33);
     return await new Promise(function (resolve, reject) {
       out.toBlob(function (b) { b ? resolve(b) : reject(new Error('이미지를 만들지 못했습니다.')); }, 'image/png');
     });
