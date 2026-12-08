@@ -1246,8 +1246,8 @@ input,textarea,select{max-width:100%}
     const jobs = [];
     const add = function (name, src, weight) {
       if (capFaces[name]) return;
+      capFaces[name] = { src: src, weight: weight };
       const face = new FontFace(name, 'url(' + src + ')', { weight: String(weight) });
-      capFaces[name] = face;
       jobs.push(face.load().then(function () { document.fonts.add(face); })
         .catch(function () { delete capFaces[name]; /* 못 받으면 그 굵기는 건너뜀 */ }));
     };
@@ -1268,6 +1268,19 @@ input,textarea,select{max-width:100%}
     });
     if (jobs.length) await Promise.all(jobs);
   }
+  // 복제한 화면(캔버스를 그리는 문서)에도 같은 글꼴을 등록한다
+  async function registerShotFontsIn(doc) {
+    const win = doc.defaultView;
+    if (!win || !doc.fonts) return;
+    const jobs = Object.keys(capFaces).map(function (name) {
+      const f = capFaces[name];
+      try {
+        const face = new win.FontFace(name, 'url(' + f.src + ')', { weight: String(f.weight) });
+        return face.load().then(function () { doc.fonts.add(face); }).catch(function () { /* 무시 */ });
+      } catch (e) { return null; }
+    });
+    try { await Promise.all(jobs); } catch (e) { /* 무시 */ }
+  }
   // 복제 화면의 글꼴을 그 굵기의 캡처용 글꼴로 바꾼다.
   // 그 굵기의 글꼴이 없으면 400에 굵기를 얹어(가짜 굵게) 비슷하게 만든다.
   function retagShotFonts(doc) {
@@ -1286,7 +1299,6 @@ input,textarea,select{max-width:100%}
       else if (want >= 600 && capFaces[spec.prefix + '-700']) use = 700;
       if (!capFaces[spec.prefix + '-' + use]) return;
       el.style.fontFamily = '"' + spec.prefix + '-' + use + '", ' + cs.fontFamily;
-      try { window.__shotDebug = { n: ((window.__shotDebug && window.__shotDebug.n) || 0) + 1, last: el.tagName + ':' + el.style.fontFamily, aliases: Object.keys(capFaces) }; } catch (e) {}
       if (use === 400 && want >= 600) {
         el.style.fontWeight = '900';
         const fs = parseFloat(cs.fontSize) || 16;
@@ -1319,9 +1331,11 @@ input,textarea,select{max-width:100%}
           sp.textContent = dots(state.date);
           if (pick.parentNode) pick.parentNode.replaceChild(sp, pick);
         }
+        // 캡처는 복제한 화면에서 그려지므로, 그 화면에도 같은 글꼴을 먼저 등록한다
+        await registerShotFontsIn(doc);
         retagShotFonts(doc);
-        // 복제 화면에서도 웹글꼴이 적용된 뒤에 재도록
-        try { await Promise.race([doc.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]); } catch (e) { /* 무시 */ }
+        // 복제 화면에서도 글꼴이 적용된 뒤에 재도록
+        try { await Promise.race([doc.fonts.ready, new Promise(function (r) { setTimeout(r, 2000); })]); } catch (e) { /* 무시 */ }
       }
     });
     const out = document.createElement('canvas');
