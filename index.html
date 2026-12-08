@@ -1205,15 +1205,15 @@ input,textarea,select{max-width:100%}
     });
     return shotLoading;
   }
-  // ---------- 캡처용 글꼴 별칭 ----------
-  // 브라우저 캔버스는 한글 웹글꼴에서 굵기를 무시하고 그 가족의 첫 글꼴(400)로만
-  // 그리는 경우가 있다. 그래서 캡처 직전에 이 화면에 쓰인 글자만 담은 같은 글꼴을
-  // 굵기마다 다른 이름으로 등록해 두고, 복제 화면의 글꼴을 그 이름으로 바꿔 그린다.
+  // ---------- 캡처용 글꼴 ----------
+  // 브라우저 캔버스는 한글 웹글꼴의 굵기를 무시하고 기본(400) 글꼴로만 그린다.
+  // 그래서 캡처 직전에 이 화면의 글자만 담은 400 글꼴을 다른 이름(ShotSerif 등)으로
+  // 한 번 더 등록해 두고, 굵은 글씨는 그 이름에 굵기를 얹어(가짜 굵게) 그린다.
   const CAP_FAM = [
-    { family: 'Noto Serif KR', weights: [400, 600, 700, 900], prefix: 'ShotSerif' },
-    { family: 'Noto Sans KR', weights: [400, 500, 700], prefix: 'ShotSans' }
+    { family: 'Noto Serif KR', prefix: 'ShotSerif' },
+    { family: 'Noto Sans KR', prefix: 'ShotSans' }
   ];
-  const capFaces = Object.create(null); // 'ShotSerif-900' -> FontFace
+  const capFaces = Object.create(null); // 'ShotSerif' -> FontFace
   let capFaceKey = '';
   // 캡처 범위(제호 ~ 1면 + 4열 첫 줄)에 실제로 들어가는 글자만 모은다
   function shotText() {
@@ -1226,30 +1226,32 @@ input,textarea,select{max-width:100%}
     if (rest) Array.prototype.slice.call(rest.children, 0, 4).forEach(function (a) { t += a.textContent; });
     return t;
   }
-  // 그 글자만 담은 글꼴을 굵기별 이름(ShotSerif-900 등)으로 등록
+  // 그 글자만 담은 400 글꼴을 별칭 이름으로 등록
   async function prepareShotFonts() {
     const chars = Array.from(new Set(shotText().replace(/\s+/g, ''))).join(' ');
     if (!chars) return;
     const key = chars.length + '|' + chars.slice(0, 30) + '|' + chars.slice(-30);
     if (key === capFaceKey) return;
     const q = CAP_FAM.map(function (f) {
-      return 'family=' + encodeURIComponent(f.family) + ':wght@' + f.weights.join(';');
+      return 'family=' + encodeURIComponent(f.family) + ':wght@400';
     }).join('&') + '&text=' + encodeURIComponent(chars);
     const css = await (await fetch('https://fonts.googleapis.com/css2?' + q)).text();
     const jobs = [];
-    css.replace(/font-family:\s*'([^']+)'[\s\S]{0,80}?font-weight:\s*(\d+)[\s\S]{0,80}?url\(([^)\s]+)\)/g, function (m, fam, w, src) {
+    css.replace(/font-family:\s*'([^']+)'[\s\S]{0,80}?url\(([^)\s]+)\)/g, function (m, fam, src) {
       const spec = CAP_FAM.find(function (f) { return f.family === fam; });
       if (!spec) return m;
-      const name = spec.prefix + '-' + w;
-      const face = new FontFace(name, 'url(' + src + ')', { weight: w });
-      jobs.push(face.load().then(function () { document.fonts.add(face); capFaces[name] = face; }).catch(function () { /* 이 굵기는 건너뜀 */ }));
+      if (capFaces[spec.prefix]) return m;
+      const face = new FontFace(spec.prefix, 'url(' + src + ')', { weight: '400' });
+      capFaces[spec.prefix] = face;
+      jobs.push(face.load().then(function () { document.fonts.add(face); })
+        .catch(function () { delete capFaces[spec.prefix]; /* 이 글꼴은 건너뜀 */ }));
       return m;
     });
     if (!jobs.length) return;
     await Promise.all(jobs);
     capFaceKey = key;
   }
-  // 복제 화면의 각 요소를 "그 굵기의 별칭 글꼴"로 바꿔 단다
+  // 복제 화면의 글꼴을 별칭으로 바꾸고, 굵은 글씨는 가짜 굵게로 살린다
   function retagShotFonts(doc) {
     const win = doc.defaultView;
     const sel = '.masthead, .masthead *, #dateBar, #dateBar *, #nav, #nav *, .front, .front *, ' +
@@ -1259,12 +1261,14 @@ input,textarea,select{max-width:100%}
       const cs = win.getComputedStyle(el);
       const fam = String(cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim();
       const spec = CAP_FAM.find(function (f) { return f.family === fam; });
-      if (!spec) return;
+      if (!spec || !capFaces[spec.prefix]) return;
+      el.style.fontFamily = '"' + spec.prefix + '", ' + cs.fontFamily;
       const want = parseInt(cs.fontWeight, 10) || 400;
-      const order = spec.weights.slice().sort(function (a, b) { return Math.abs(a - want) - Math.abs(b - want); });
-      const hit = order.find(function (w) { return capFaces[spec.prefix + '-' + w]; });
-      if (!hit) return;
-      el.style.fontFamily = '"' + spec.prefix + '-' + hit + '", ' + cs.fontFamily;
+      if (want >= 600) {
+        // 가짜 굵게: 400 글꼴에 굵기를 요구하면 브라우저가 획을 굵혀 그린다
+        el.style.fontWeight = '900';
+        if (want >= 800) el.style.webkitTextStroke = '0.25px ' + cs.color;
+      }
     });
   }
   // 1면을 한 장의 PNG(Blob)로 만든다
