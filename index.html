@@ -1286,6 +1286,7 @@ input,textarea,select{max-width:100%}
       else if (want >= 600 && capFaces[spec.prefix + '-700']) use = 700;
       if (!capFaces[spec.prefix + '-' + use]) return;
       el.style.fontFamily = '"' + spec.prefix + '-' + use + '", ' + cs.fontFamily;
+      try { window.__shotDebug = { n: ((window.__shotDebug && window.__shotDebug.n) || 0) + 1, last: el.tagName + ':' + el.style.fontFamily, aliases: Object.keys(capFaces) }; } catch (e) {}
       if (use === 400 && want >= 600) {
         el.style.fontWeight = '900';
         const fs = parseFloat(cs.fontSize) || 16;
