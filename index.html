@@ -1205,119 +1205,11 @@ input,textarea,select{max-width:100%}
     });
     return shotLoading;
   }
-  // ---------- 캡처용 글꼴 ----------
-  // 브라우저 캔버스는 한글 웹글꼴의 굵기를 무시하고 기본(400) 글꼴로만 그린다.
-  // 그래서 캡처할 때만 쓰는 글꼴을 따로 걸어 둔다.
-  //  · 400: 이 화면에 쓰인 글자만 담은 가벼운 글꼴(구글 폰트에서 그때그때 받음)
-  //  · 700·900: 굵은 글씨가 진짜 굵게 나오도록 무게별 정적 글꼴(처음 한 번만 받아 캐시됨)
-  const CAP_FAM = [
-    {
-      family: 'Noto Serif KR', prefix: 'ShotSerif',
-      statics: {
-        700: 'https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-kr@5.3.2/files/noto-serif-kr-korean-700-normal.woff2',
-        900: 'https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-kr@5.3.2/files/noto-serif-kr-korean-900-normal.woff2'
-      }
-    },
-    {
-      family: 'Noto Sans KR', prefix: 'ShotSans',
-      statics: {
-        700: 'https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5.3.2/files/noto-sans-kr-korean-700-normal.woff2'
-      }
-    }
-  ];
-  const capFaces = Object.create(null); // 'ShotSerif-900' -> FontFace
-  let capFaceKey = '';
-  // 캡처 범위(제호 ~ 1면 + 4열 첫 줄)에 실제로 들어가는 글자만 모은다
-  function shotText() {
-    let t = '';
-    ['.masthead', '#dateBar', '#nav', '.front'].forEach(function (sel) {
-      const el = document.querySelector(sel);
-      if (el) t += el.textContent;
-    });
-    const rest = document.querySelector('.rest');
-    if (rest) Array.prototype.slice.call(rest.children, 0, 4).forEach(function (a) { t += a.textContent; });
-    return t;
-  }
-  // 글꼴 준비: 가벼운 400은 그날 글자만, 굵은 글꼴은 한 번 받아 두고 계속 쓴다
-  async function prepareShotFonts() {
-    const chars = Array.from(new Set(shotText().replace(/\s+/g, ''))).join(' ');
-    const key = chars.length + '|' + chars.slice(0, 30) + '|' + chars.slice(-30);
-    if (!chars) return;
-    const jobs = [];
-    // 글꼴 파일을 직접 받아 두면 복제한 화면에도 그대로 넣을 수 있다
-    const add = function (name, src, weight) {
-      if (capFaces[name]) return;
-      const entry = { weight: weight, buffer: null };
-      capFaces[name] = entry;
-      jobs.push(fetch(src).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
-        entry.buffer = buf;
-        const face = new FontFace(name, buf, { weight: String(weight) });
-        return face.load().then(function () { document.fonts.add(face); });
-      }).catch(function () { delete capFaces[name]; /* 못 받으면 그 굵기는 건너뜀 */ }));
-    };
-    if (key !== capFaceKey) {
-      const q = CAP_FAM.map(function (f) {
-        return 'family=' + encodeURIComponent(f.family) + ':wght@400';
-      }).join('&') + '&text=' + encodeURIComponent(chars);
-      const css = await (await fetch('https://fonts.googleapis.com/css2?' + q)).text();
-      css.replace(/font-family:\s*'([^']+)'[\s\S]{0,80}?url\(([^)\s]+)\)/g, function (m, fam, src) {
-        const spec = CAP_FAM.find(function (f) { return f.family === fam; });
-        if (spec) add(spec.prefix + '-400', src, 400);
-        return m;
-      });
-      capFaceKey = key;
-    }
-    CAP_FAM.forEach(function (spec) {
-      Object.keys(spec.statics).forEach(function (w) { add(spec.prefix + '-' + w, spec.statics[w], w); });
-    });
-    if (jobs.length) await Promise.all(jobs);
-  }
-  // 복제한 화면(캔버스를 그리는 문서)에도 같은 글꼴을 등록한다
-  async function registerShotFontsIn(doc) {
-    const win = doc.defaultView;
-    if (!win || !doc.fonts) return;
-    const jobs = Object.keys(capFaces).map(function (name) {
-      const f = capFaces[name];
-      if (!f || !f.buffer) return null;
-      try {
-        const face = new win.FontFace(name, f.buffer.slice(0), { weight: String(f.weight) });
-        return face.load().then(function () { doc.fonts.add(face); }).catch(function () { /* 무시 */ });
-      } catch (e) { return null; }
-    });
-    try { await Promise.all(jobs); } catch (e) { /* 무시 */ }
-  }
-  // 복제 화면의 글꼴을 그 굵기의 캡처용 글꼴로 바꾼다.
-  // 그 굵기의 글꼴이 없으면 400에 굵기를 얹어(가짜 굵게) 비슷하게 만든다.
-  function retagShotFonts(doc) {
-    const win = doc.defaultView;
-    const sel = '.masthead, .masthead *, #dateBar, #dateBar *, #nav, #nav *, .front, .front *, ' +
-      '.rest > *:nth-child(-n+4), .rest > *:nth-child(-n+4) *';
-    Array.prototype.forEach.call(doc.querySelectorAll(sel), function (el) {
-      if (!el.firstChild) return;
-      const cs = win.getComputedStyle(el);
-      const fam = String(cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim();
-      const spec = CAP_FAM.find(function (f) { return f.family === fam; });
-      if (!spec) return;
-      const want = parseInt(cs.fontWeight, 10) || 400;
-      let use = 400;
-      if (want >= 800 && capFaces[spec.prefix + '-900']) use = 900;
-      else if (want >= 600 && capFaces[spec.prefix + '-700']) use = 700;
-      if (!capFaces[spec.prefix + '-' + use]) return;
-      el.style.fontFamily = '"' + spec.prefix + '-' + use + '", ' + cs.fontFamily;
-      if (use === 400 && want >= 600) {
-        el.style.fontWeight = '900';
-        const fs = parseFloat(cs.fontSize) || 16;
-        el.style.webkitTextStroke = ((want >= 800 ? fs * 0.03 : fs * 0.018).toFixed(2)) + 'px ' + cs.color;
-      }
-    });
-  }
   // 1면을 한 장의 PNG(Blob)로 만든다
   async function makeCoverBlob() {
     const h2c = await loadShotLib();
     // 글꼴(Noto Serif KR)이 준비되기 전에 찍히지 않도록 먼저 기다린다
     try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { /* 무시 */ }
-    // 굵기가 살아나도록, 이 화면의 글자를 담은 글꼴을 무게별 별칭으로 등록 (실패해도 캡처는 계속)
-    try { await prepareShotFonts(); } catch (e) { /* 무시 */ }
     const canvas = await h2c(document.querySelector('.wrap'), {
       backgroundColor: '#F3F0E8',
       windowWidth: SHOT_W,     // 복제 화면 자체를 1360px 폭으로 다시 배치
@@ -1336,11 +1228,8 @@ input,textarea,select{max-width:100%}
           sp.textContent = dots(state.date);
           if (pick.parentNode) pick.parentNode.replaceChild(sp, pick);
         }
-        // 캡처는 복제한 화면에서 그려지므로, 그 화면에도 같은 글꼴을 먼저 등록한다
-        await registerShotFontsIn(doc);
-        retagShotFonts(doc);
-        // 복제 화면에서도 글꼴이 적용된 뒤에 재도록
-        try { await Promise.race([doc.fonts.ready, new Promise(function (r) { setTimeout(r, 2000); })]); } catch (e) { /* 무시 */ }
+        // 복제 화면에서도 웹글꼴이 적용된 뒤에 재도록
+        try { await Promise.race([doc.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]); } catch (e) { /* 무시 */ }
       }
     });
     const out = document.createElement('canvas');
@@ -1371,7 +1260,11 @@ input,textarea,select{max-width:100%}
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = '캡처 중…';
     const canClip = !!(navigator.clipboard && window.ClipboardItem);
-    const blobPromise = makeCoverBlob();
+    // 어떤 이유로든 오래 걸리면 버튼이 잠긴 채 남지 않도록 시간을 건다
+    const blobPromise = Promise.race([
+      makeCoverBlob(),
+      new Promise(function (_, reject) { setTimeout(function () { reject(new Error('시간이 너무 오래 걸립니다. 잠시 뒤 다시 눌러 주세요.')); }, 45000); })
+    ]);
     // 누른 순간의 사용자 동작을 살리기 위해 복사 요청을 먼저 걸어 둔다
     let copyJob = null;
     if (canClip) {
