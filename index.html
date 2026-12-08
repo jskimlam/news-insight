@@ -1207,13 +1207,25 @@ input,textarea,select{max-width:100%}
   }
   // ---------- 캡처용 글꼴 ----------
   // 브라우저 캔버스는 한글 웹글꼴의 굵기를 무시하고 기본(400) 글꼴로만 그린다.
-  // 그래서 캡처 직전에 이 화면의 글자만 담은 400 글꼴을 다른 이름(ShotSerif 등)으로
-  // 한 번 더 등록해 두고, 굵은 글씨는 그 이름에 굵기를 얹어(가짜 굵게) 그린다.
+  // 그래서 캡처할 때만 쓰는 글꼴을 따로 걸어 둔다.
+  //  · 400: 이 화면에 쓰인 글자만 담은 가벼운 글꼴(구글 폰트에서 그때그때 받음)
+  //  · 700·900: 굵은 글씨가 진짜 굵게 나오도록 무게별 정적 글꼴(처음 한 번만 받아 캐시됨)
   const CAP_FAM = [
-    { family: 'Noto Serif KR', prefix: 'ShotSerif' },
-    { family: 'Noto Sans KR', prefix: 'ShotSans' }
+    {
+      family: 'Noto Serif KR', prefix: 'ShotSerif',
+      statics: {
+        700: 'https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-kr@5.3.2/files/noto-serif-kr-korean-700-normal.woff2',
+        900: 'https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-kr@5.3.2/files/noto-serif-kr-korean-900-normal.woff2'
+      }
+    },
+    {
+      family: 'Noto Sans KR', prefix: 'ShotSans',
+      statics: {
+        700: 'https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5.3.2/files/noto-sans-kr-korean-700-normal.woff2'
+      }
+    }
   ];
-  const capFaces = Object.create(null); // 'ShotSerif' -> FontFace
+  const capFaces = Object.create(null); // 'ShotSerif-900' -> FontFace
   let capFaceKey = '';
   // 캡처 범위(제호 ~ 1면 + 4열 첫 줄)에 실제로 들어가는 글자만 모은다
   function shotText() {
@@ -1226,32 +1238,38 @@ input,textarea,select{max-width:100%}
     if (rest) Array.prototype.slice.call(rest.children, 0, 4).forEach(function (a) { t += a.textContent; });
     return t;
   }
-  // 그 글자만 담은 400 글꼴을 별칭 이름으로 등록
+  // 글꼴 준비: 가벼운 400은 그날 글자만, 굵은 글꼴은 한 번 받아 두고 계속 쓴다
   async function prepareShotFonts() {
     const chars = Array.from(new Set(shotText().replace(/\s+/g, ''))).join(' ');
-    if (!chars) return;
     const key = chars.length + '|' + chars.slice(0, 30) + '|' + chars.slice(-30);
-    if (key === capFaceKey) return;
-    const q = CAP_FAM.map(function (f) {
-      return 'family=' + encodeURIComponent(f.family) + ':wght@400';
-    }).join('&') + '&text=' + encodeURIComponent(chars);
-    const css = await (await fetch('https://fonts.googleapis.com/css2?' + q)).text();
+    if (!chars) return;
     const jobs = [];
-    css.replace(/font-family:\s*'([^']+)'[\s\S]{0,80}?url\(([^)\s]+)\)/g, function (m, fam, src) {
-      const spec = CAP_FAM.find(function (f) { return f.family === fam; });
-      if (!spec) return m;
-      if (capFaces[spec.prefix]) return m;
-      const face = new FontFace(spec.prefix, 'url(' + src + ')', { weight: '400' });
-      capFaces[spec.prefix] = face;
+    const add = function (name, src, weight) {
+      if (capFaces[name]) return;
+      const face = new FontFace(name, 'url(' + src + ')', { weight: String(weight) });
+      capFaces[name] = face;
       jobs.push(face.load().then(function () { document.fonts.add(face); })
-        .catch(function () { delete capFaces[spec.prefix]; /* 이 글꼴은 건너뜀 */ }));
-      return m;
+        .catch(function () { delete capFaces[name]; /* 못 받으면 그 굵기는 건너뜀 */ }));
+    };
+    if (key !== capFaceKey) {
+      const q = CAP_FAM.map(function (f) {
+        return 'family=' + encodeURIComponent(f.family) + ':wght@400';
+      }).join('&') + '&text=' + encodeURIComponent(chars);
+      const css = await (await fetch('https://fonts.googleapis.com/css2?' + q)).text();
+      css.replace(/font-family:\s*'([^']+)'[\s\S]{0,80}?url\(([^)\s]+)\)/g, function (m, fam, src) {
+        const spec = CAP_FAM.find(function (f) { return f.family === fam; });
+        if (spec) add(spec.prefix + '-400', src, 400);
+        return m;
+      });
+      capFaceKey = key;
+    }
+    CAP_FAM.forEach(function (spec) {
+      Object.keys(spec.statics).forEach(function (w) { add(spec.prefix + '-' + w, spec.statics[w], w); });
     });
-    if (!jobs.length) return;
-    await Promise.all(jobs);
-    capFaceKey = key;
+    if (jobs.length) await Promise.all(jobs);
   }
-  // 복제 화면의 글꼴을 별칭으로 바꾸고, 굵은 글씨는 가짜 굵게로 살린다
+  // 복제 화면의 글꼴을 그 굵기의 캡처용 글꼴로 바꾼다.
+  // 그 굵기의 글꼴이 없으면 400에 굵기를 얹어(가짜 굵게) 비슷하게 만든다.
   function retagShotFonts(doc) {
     const win = doc.defaultView;
     const sel = '.masthead, .masthead *, #dateBar, #dateBar *, #nav, #nav *, .front, .front *, ' +
@@ -1261,12 +1279,14 @@ input,textarea,select{max-width:100%}
       const cs = win.getComputedStyle(el);
       const fam = String(cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim();
       const spec = CAP_FAM.find(function (f) { return f.family === fam; });
-      if (!spec || !capFaces[spec.prefix]) return;
-      el.style.fontFamily = '"' + spec.prefix + '", ' + cs.fontFamily;
+      if (!spec) return;
       const want = parseInt(cs.fontWeight, 10) || 400;
-      if (want >= 600) {
-        // 가짜 굵게: 400 글꼴에 굵기를 요구하면 브라우저가 획을 굵혀 그린다.
-        // 화면의 진짜 굵기(700·900)에 가깝게 보이도록 글자 크기에 비례해 테두리를 더한다.
+      let use = 400;
+      if (want >= 800 && capFaces[spec.prefix + '-900']) use = 900;
+      else if (want >= 600 && capFaces[spec.prefix + '-700']) use = 700;
+      if (!capFaces[spec.prefix + '-' + use]) return;
+      el.style.fontFamily = '"' + spec.prefix + '-' + use + '", ' + cs.fontFamily;
+      if (use === 400 && want >= 600) {
         el.style.fontWeight = '900';
         const fs = parseFloat(cs.fontSize) || 16;
         el.style.webkitTextStroke = ((want >= 800 ? fs * 0.03 : fs * 0.018).toFixed(2)) + 'px ' + cs.color;
