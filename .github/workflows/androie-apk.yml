@@ -1,0 +1,107 @@
+# ================================================================
+# LAM INSIGHT NEW APK 자동 빌드
+#  - android/ 폴더가 바뀌면 Release APK를 빌드해 GitHub Release(apk-v1.0.0)에 올림
+#  - 고정 서명키(선택): Secrets에 SIGNING_KEYSTORE_B64 / SIGNING_STORE_PASSWORD /
+#    SIGNING_KEY_ALIAS / SIGNING_KEY_PASSWORD 가 있으면 그 키로 서명, 없으면 디버그 키
+# ================================================================
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: 서명키 준비 (Secrets 있을 때만)
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "고정 서명키 사용"
+          else
+            echo "Secrets 없음 → 디버그 키로 서명"
+          fi
+
+      - name: APK 빌드
+        id: build
+        continue-on-error: true
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          gradle -p android assembleRelease --stacktrace --no-daemon 2>&1 | tee build.log
+
+      - name: 결과 정리
+        id: collect
+        run: |
+          mkdir -p out
+          cp build.log out/build.log || true
+          VER=$(grep -m1 "versionName" android/app/build.gradle | sed -E "s/.*'([^']+)'.*/\1/")
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          APK=$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1 || true)
+          if [ -n "$APK" ]; then
+            cp "$APK" "out/LamInsightNew-$VER.apk"
+            echo "apk=out/LamInsightNew-$VER.apk" >> "$GITHUB_OUTPUT"
+            ls -l "out/LamInsightNew-$VER.apk"
+          fi
+          echo "outcome=${{ steps.build.outcome }}" > out/info.txt
+
+      - name: 빌드 로그 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: out/build.log
+          if-no-files-found: ignore
+
+      - name: 릴리스(apk-v1.0.0)에 APK 게시
+        if: steps.collect.outputs.apk != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-v${{ steps.collect.outputs.ver }}"
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "${{ github.sha }}" \
+              --title "LAM INSIGHT NEW ${{ steps.collect.outputs.ver }}" \
+              --notes "LAM INSIGHT NEW 안드로이드 앱 (WebView + 1면 캡처 저장·공유). 빌드 #${{ github.run_number }}"
+          fi
+          gh release upload "$TAG" "${{ steps.collect.outputs.apk }}" --clobber
+
+      - name: 워크플로 요약
+        if: always()
+        run: |
+          {
+            echo "### Android APK 빌드"
+            echo "- 결과: ${{ steps.build.outcome }}"
+            echo "- 버전: ${{ steps.collect.outputs.ver }}"
+            echo "- APK: ${{ steps.collect.outputs.apk }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 빌드 실패 시 작업 실패 처리
+        if: steps.build.outcome != 'success'
+        run: exit 1
