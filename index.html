@@ -281,6 +281,21 @@ input,textarea,select{max-width:100%}
 .link-dialog h2{font-size:1.2rem;margin-top:0}
 .link-dialog p,.link-dialog label{font-size:.875rem}
 .link-dialog input{margin:8px 0 16px}
+/* ---------- 1면 캡처 미리보기(모바일에서 저장·공유) ---------- */
+.shot-dialog{width:min(560px,calc(100% - 20px));max-height:92vh;padding:16px;background:var(--paper);color:var(--ink);border:1px solid var(--ink);font-family:var(--sans)}
+.shot-dialog[open]{display:flex;flex-direction:column}
+.shot-dialog::backdrop{background:#00000080}
+.shot-dialog.shot-fallback{position:fixed;inset:0;margin:auto;z-index:1200;height:max-content}
+.shot-dialog h2{margin:0 0 4px;font-family:var(--serif);font-size:1.0625rem}
+.shot-hint{margin:0 0 10px;font-size:0.8125rem;line-height:1.5;color:var(--mute)}
+.shot-frame{flex:1 1 auto;min-height:140px;max-height:58vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--rule);background:#FFFFFF}
+.shot-frame img{display:block;width:100%;height:auto;-webkit-touch-callout:default;user-select:auto}
+.shot-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.shot-acts .btn-solid,.shot-acts .btn-line{width:100%;height:auto;min-height:48px;justify-content:center;padding:0 10px;font-size:0.9375rem}
+.shot-acts .wide{grid-column:1/-1}
+.shot-msg{min-height:1.25em;margin:10px 0 0;font-size:0.8125rem;line-height:1.45;color:var(--mute)}
+.shot-msg.ok{color:#1D5D3B}
+.shot-msg.err{color:var(--up)}
 /* ---------- 1면 캡처: 촬영할 때만 쓰는 임시 배치(복제 화면에만 붙음) ---------- */
 .cap-on .strip,.cap-on #linkStatus,.cap-on #linkDialog{display:none!important}
 .cap-on main{padding-bottom:26px}
@@ -364,6 +379,18 @@ input,textarea,select{max-width:100%}
     <label for="shareLink">현재 페이지 주소</label>
     <input id="shareLink" class="inp" readonly>
     <button type="button" class="btn-line" data-act="close-link">닫기</button>
+  </dialog>
+  <dialog id="shotDialog" class="shot-dialog" aria-labelledby="shotDialogTitle">
+    <h2 id="shotDialogTitle">1면 캡처</h2>
+    <p class="shot-hint">버튼으로 저장·공유하거나, 이미지를 길게 눌러 저장할 수 있습니다.</p>
+    <div class="shot-frame"><img id="shotImg" alt="1면 캡처 미리보기"></div>
+    <div class="shot-acts">
+      <button type="button" class="btn-solid wide" data-act="shot-save">📥 이미지 저장</button>
+      <button type="button" class="btn-line" id="shotShareBtn" data-act="shot-share" hidden>📤 공유하기</button>
+      <button type="button" class="btn-line" id="shotCopyBtn" data-act="shot-copy" hidden>📋 복사</button>
+      <button type="button" class="btn-line wide" data-act="shot-close">✕ 닫기</button>
+    </div>
+    <p class="shot-msg" id="shotMsg" role="status" aria-live="polite"></p>
   </dialog>
 </div>
 
@@ -1261,7 +1288,100 @@ input,textarea,select{max-width:100%}
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
   }
-  // 버튼 하나로: 클립보드 복사 + PNG 파일 저장
+  // =====================================================================
+  // 9-2. 모바일 캡처 미리보기 (저장·공유 모달)
+  //   - PC는 지금처럼 클립보드 복사 + 자동 PNG 저장으로 한 번에 끝낸다.
+  //   - 모바일은 await 뒤에 누른 동작(user activation)이 만료되어 <a download>가
+  //     무시되고, 인앱 브라우저에서는 blob: 저장 자체가 안 된다.
+  //     그래서 이미지를 먼저 보여 주고, 버튼을 누른 순간의 동작으로 저장·공유한다.
+  // =====================================================================
+  function isMobileCapture() {
+    try { if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true; } catch (e) { /* 무시 */ }
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  }
+  let shotPreview = { url: '', blob: null, name: '' };
+  function shotEl(id) { return document.getElementById(id); }
+  function setShotMsg(text, kind) {
+    const m = shotEl('shotMsg'); if (!m) return;
+    m.textContent = text || '';
+    m.className = 'shot-msg' + (kind ? ' ' + kind : '');
+  }
+  function clearShotPreview() {
+    const img = shotEl('shotImg');
+    if (img) img.removeAttribute('src');
+    if (shotPreview.url) { URL.revokeObjectURL(shotPreview.url); shotPreview.url = ''; }
+    shotPreview.blob = null; shotPreview.name = '';
+  }
+  function openShotPreview(blob, name) {
+    const d = shotEl('shotDialog'), img = shotEl('shotImg');
+    if (!d || !img) return false;
+    clearShotPreview();
+    shotPreview.blob = blob; shotPreview.name = name;
+    shotPreview.url = URL.createObjectURL(blob);
+    img.src = shotPreview.url;
+    // 이 브라우저가 쓸 수 있는 버튼만 보여 준다
+    let canShare = false;
+    try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: 'image/png' })] })); } catch (e) { canShare = false; }
+    const shareBtn = shotEl('shotShareBtn'); if (shareBtn) shareBtn.hidden = !canShare;
+    const copyBtn = shotEl('shotCopyBtn');
+    const canCopy = !!(navigator.clipboard && window.ClipboardItem);
+    if (copyBtn) { copyBtn.hidden = !canCopy; copyBtn.classList.toggle('wide', !canShare); }
+    setShotMsg('');
+    if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); }
+    else { d.setAttribute('open', ''); d.classList.add('shot-fallback'); }
+    return true;
+  }
+  function closeShotPreview() {
+    const d = shotEl('shotDialog');
+    clearShotPreview();
+    if (!d) return;
+    if (typeof d.close === 'function' && d.open) d.close();
+    else { d.removeAttribute('open'); d.classList.remove('shot-fallback'); }
+  }
+  function shotFileName() {
+    return shotPreview.name || ('케미칼뉴스인사이트_' + (state.date || todayStr()) + '.png');
+  }
+  // 사용자가 직접 누른 순간에 파일로 저장
+  function saveShotPreview() {
+    const blob = shotPreview.blob, name = shotFileName();
+    if (!blob) { setShotMsg('이미지가 없습니다. 다시 캡처해 주세요.', 'err'); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener'; a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    setShotMsg('저장을 시작했습니다. 내 파일·사진 앱의 다운로드 폴더에서 확인하세요. (' + name + ')', 'ok');
+  }
+  // 안드로이드 공유 시트로 바로 보내기
+  async function shareShotPreview() {
+    const blob = shotPreview.blob, name = shotFileName();
+    if (!blob) { setShotMsg('이미지가 없습니다. 다시 캡처해 주세요.', 'err'); return; }
+    try {
+      const file = new File([blob], name, { type: 'image/png' });
+      if (!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }))) {
+        setShotMsg('이 브라우저에서는 이미지 공유를 쓸 수 없습니다. [📥 이미지 저장]을 눌러 주세요.', 'err');
+        return;
+      }
+      await navigator.share({ files: [file], title: name });
+      setShotMsg('공유 화면으로 보냈습니다.', 'ok');
+    } catch (e) {
+      if (e && e.name === 'AbortError') return; // 그냥 닫은 경우는 안내하지 않음
+      setShotMsg('공유하지 못했습니다. [📥 이미지 저장]을 눌러 주세요.', 'err');
+    }
+  }
+  // 누른 순간의 동작으로 클립보드에 이미지 복사
+  async function copyShotPreview() {
+    const blob = shotPreview.blob;
+    if (!blob) { setShotMsg('이미지가 없습니다. 다시 캡처해 주세요.', 'err'); return; }
+    if (!(navigator.clipboard && window.ClipboardItem)) { setShotMsg('이 브라우저에서는 복사를 쓸 수 없습니다. [📥 이미지 저장]을 눌러 주세요.', 'err'); return; }
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      setShotMsg('이미지를 복사했습니다. 메일·메시지에 붙여넣으세요.', 'ok');
+    } catch (e) {
+      setShotMsg('복사하지 못했습니다. 이미지를 길게 눌러 저장하거나 [📥 이미지 저장]을 눌러 주세요.', 'err');
+    }
+  }
+  // 버튼 하나로: PC는 클립보드 복사 + PNG 파일 저장, 모바일은 미리보기 모달
   async function captureCover() {
     const btn = $('#shotBtn');
     if (!btn || btn.disabled) return;
@@ -1269,20 +1389,31 @@ input,textarea,select{max-width:100%}
     if (state.loading || state.editionDate !== state.date) { toast('기사를 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.'); return; }
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = '캡처 중…';
-    const canClip = !!(navigator.clipboard && window.ClipboardItem);
+    const mobile = isMobileCapture();
+    // PC: 누른 순간의 사용자 동작을 살리기 위해 복사 요청을 먼저 걸어 둔다.
+    // 모바일은 저장·공유를 모달 버튼으로 받으므로 자동 복사·자동 저장을 걸지 않는다.
+    const canClip = !mobile && !!(navigator.clipboard && window.ClipboardItem);
     // 어떤 이유로든 오래 걸리면 버튼이 잠긴 채 남지 않도록 시간을 건다
     const blobPromise = Promise.race([
       makeCoverBlob(),
       new Promise(function (_, reject) { setTimeout(function () { reject(new Error('시간이 너무 오래 걸립니다. 잠시 뒤 다시 눌러 주세요.')); }, 45000); })
     ]);
-    // 누른 순간의 사용자 동작을 살리기 위해 복사 요청을 먼저 걸어 둔다
     let copyJob = null;
     if (canClip) {
-      try { copyJob = navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]); }
+      try {
+        copyJob = navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+        copyJob.catch(function () { /* 아래 await에서 다시 받으므로 여기서는 소음만 막는다 */ });
+      }
       catch (e) { copyJob = null; }
     }
     try {
       const blob = await blobPromise;
+      const name = '케미칼뉴스인사이트_' + (state.date || todayStr()) + '.png';
+      if (mobile) {
+        // 자동 다운로드가 막히는 환경: 가짜 성공 안내 대신 미리보기 모달로 넘긴다
+        if (!openShotPreview(blob, name)) toast('PNG를 만들었습니다만 미리보기를 열지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 7000);
+        return;
+      }
       let copied = false;
       if (canClip) {
         if (copyJob) { try { await copyJob; copied = true; } catch (e) { copied = false; } }
@@ -1291,7 +1422,6 @@ input,textarea,select{max-width:100%}
           try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = true; } catch (e) { copied = false; }
         }
       }
-      const name = '케미칼뉴스인사이트_' + (state.date || todayStr()) + '.png';
       downloadBlob(blob, name);
       toast(copied
         ? '1면을 복사했습니다. 메일에서 Ctrl+V로 붙여넣으세요. (' + name + ' 파일도 저장했습니다)'
@@ -1429,6 +1559,10 @@ input,textarea,select{max-width:100%}
     const ds = state.dates.map(function (d) { return d.date; });
     if (act === 'copy-link') { copyPageLink(); }
     else if (act === 'shot-cover') { captureCover(); }
+    else if (act === 'shot-save') { saveShotPreview(); }
+    else if (act === 'shot-share') { shareShotPreview(); }
+    else if (act === 'shot-copy') { copyShotPreview(); }
+    else if (act === 'shot-close') { closeShotPreview(); }
     else if (act === 'close-link') { $('#linkDialog').close(); $('#copyLinkBtn').focus(); }
     else if (act === 'tag') { state.tag = v; render(); }
     else if (act === 'impact') { state.impact = v; render(); }
@@ -1449,6 +1583,18 @@ input,textarea,select{max-width:100%}
     else if (act === 'delete-news' || act === 'trash-list') manageNews(act).catch(e=>alert(e.message));
     else if (act === 'save-class') { saveClass(); }
   });
+  // 캡처 미리보기: 바깥 배경/ESC로 닫으면 만든 이미지 주소를 정리한다
+  (function () {
+    const d = shotEl('shotDialog');
+    if (!d) return;
+    d.addEventListener('click', function (e) {
+      if (e.target !== d) return;
+      const r = d.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) closeShotPreview();
+    });
+    d.addEventListener('close', clearShotPreview);
+  })();
   // 날짜 선택칸
   document.addEventListener('change', function (e) {
     if (e.target && e.target.id === 'pickDate' && e.target.value) location.hash = '#/d/' + e.target.value;
