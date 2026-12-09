@@ -299,8 +299,29 @@ input,textarea,select{max-width:100%}
 /* ---------- 1면 캡처: 촬영할 때만 쓰는 임시 배치(복제 화면에만 붙음) ---------- */
 .cap-on .strip,.cap-on #linkStatus,.cap-on #linkDialog{display:none!important}
 .cap-on main{padding-bottom:26px}
-.cap-on .rest>*:nth-child(n+13){display:none!important}
+.cap-on .rest>*:nth-child(n+17){display:none!important}
 .cap-on *:focus{outline:none!important}
+/* 글자 확대(안드로이드 WebView 텍스트 오토사이징) 차단: 복제 화면 전체를 100%로 고정 */
+.cap-on{font-size:16px!important}
+.cap-on,.cap-on *{-webkit-text-size-adjust:100%!important;text-size-adjust:100%!important}
+/* 제호·날짜 줄·품목 줄은 clamp()/vw/rem 대신 고정 px로 그린다(줄 상자와 글자 크기가 어긋나 겹치는 문제 방지) */
+.cap-on .wrap{max-width:1360px}
+.cap-on .masthead{padding:20px 0 16px!important}
+.cap-on .masthead .eyebrow{font-size:11px!important;line-height:16px!important;letter-spacing:.32em!important;margin:0!important}
+.cap-on .masthead h1{font-size:54px!important;line-height:66px!important;margin:8px 0 8px!important;letter-spacing:-.015em!important}
+.cap-on .masthead h1 a{line-height:inherit!important;font-size:inherit!important}
+.cap-on .masthead .sub{font-size:13px!important;line-height:20px!important;margin:0!important}
+.cap-on .datebar{padding:12px 0!important;gap:4px 16px!important;min-height:68px!important}
+.cap-on .datebar button,.cap-on .datebar .pill{height:44px!important;min-height:44px!important;padding:0 14px!important;font-size:13.5px!important;line-height:42px!important;white-space:nowrap!important;display:inline-flex!important;align-items:center!important;justify-content:center!important}
+.cap-on .datecenter{min-width:250px!important}
+.cap-on .datetitle{font-size:22px!important;line-height:30px!important;margin:0!important}
+.cap-on .datenote{font-size:12.5px!important;line-height:18px!important;margin:0!important}
+.cap-on .datetools label{font-size:12.5px!important;line-height:18px!important}
+.cap-on .nav{min-height:48px!important}
+.cap-on .navbtn{height:48px!important;min-height:48px!important;padding:0 12px!important;font-size:14px!important;line-height:20px!important;white-space:nowrap!important;display:inline-flex!important;align-items:center!important}
+.cap-on .navbtn small{font-size:11.5px!important;line-height:16px!important;margin-left:2px!important}
+.cap-on .navright .navbtn{font-size:12.5px!important;padding:0 8px!important}
+.cap-on .navlabel{font-size:12px!important;line-height:16px!important;margin-right:4px!important}
 /* Compact mobile reading: reduce text and vertical rhythm, retain touch targets. */
 @media (max-width:959px){
   .masthead{padding:10px 0 8px}
@@ -352,7 +373,7 @@ input,textarea,select{max-width:100%}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5A5750" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input type="search" id="q" placeholder="전체 기간 검색 (두 글자 이상)" autocomplete="off">
       </label>
-      <button type="button" class="btn-line" id="shotBtn" data-act="shot-cover" title="제호부터 1면과 아래 기사 3줄(4단)까지 한 장으로 캡처">📷 1면 캡처</button>
+      <button type="button" class="btn-line" id="shotBtn" data-act="shot-cover" title="제호부터 1면과 아래 기사 4줄(4단)까지 A4 한 장으로 캡처">📷 1면 캡처</button>
       <button type="button" class="btn-line" id="copyLinkBtn" data-act="copy-link">링크 복사</button>
       <button type="button" class="btn-line" id="trashBtn" data-act="trash-list" hidden>휴지통</button>
       <button type="button" class="btn-line" id="logoutBtn" data-act="logout" hidden>로그아웃</button>
@@ -1208,13 +1229,18 @@ input,textarea,select{max-width:100%}
     }
   }
   // =====================================================================
-  // 9-1. 1면 캡처 (제호 ~ 1면 메인 + 4단 기사 3줄)
+  // 9-1. 1면 캡처 (제호 ~ 1면 메인 + 4단 기사 4줄)
   //   - 화면 크기와 상관없이 데스크톱 판형(폭 1360px)으로 다시 배치해 찍는다.
-  //   - 결과 PNG는 PC 브라우저를 70%로 줄여 찍은 것과 같은 폭(1000px)으로 맞추고,
+  //   - 결과 PNG는 A4 용지 세로 비율(1048 × 1482px, 1 : 1.414)로 딱 맞춘다.
   //     둘레에 신문 같은 2중 테두리를 캔버스에 직접 그린다(html2canvas inset 그림자 버그 회피).
   // =====================================================================
   const SHOT_W = 1360;   // 다시 배치할 판형 폭 (PC 브라우저 100% 배율과 같은 폭)
-  const SHOT_OUT = 1000; // 저장할 PNG 폭 (70% 축소 캡처와 같은 느낌)
+  const SHOT_OUT = 1000; // html2canvas가 그리는 판형 폭
+  // 저장 파일은 A4 용지 세로 비율(1 : 1.414)로 딱 맞춘다 → 인쇄하면 A4 한 장에 담긴다
+  const A4_W = 1048, A4_H = 1482;      // A4 세로 1:1.4141
+  const A4_PAD = 24;                   // 종이 여백
+  const A4_IN_W = A4_W - A4_PAD * 2;   // 1000 : 내용이 들어갈 폭
+  const A4_IN_H = A4_H - A4_PAD * 2;   // 1434 : 내용이 들어갈 높이
   const SHOT_LIB = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
   let shotLoading = null;
   // 캡처 도구는 처음 누를 때만 불러옴
@@ -1246,7 +1272,17 @@ input,textarea,select{max-width:100%}
       useCORS: true,
       logging: false,
       onclone: async function (doc) {
-        doc.documentElement.classList.add('cap-on');
+        const rootEl = doc.documentElement;
+        rootEl.classList.add('cap-on');
+        // 안드로이드 WebView의 시스템 글자 확대(textZoom)와 무관하게 기준 크기를 고정
+        rootEl.style.fontSize = '16px';
+        rootEl.style.webkitTextSizeAdjust = '100%';
+        rootEl.style.textSizeAdjust = '100%';
+        if (doc.body) {
+          doc.body.style.width = SHOT_W + 'px';
+          doc.body.style.webkitTextSizeAdjust = '100%';
+          doc.body.style.textSizeAdjust = '100%';
+        }
         const bar = doc.getElementById('linkStatus'); if (bar) bar.hidden = true;
         // 날짜 선택칸은 브라우저 기본 부품이라 캔버스에 그려지지 않는다 → 같은 모양의 글자로 바꿈
         const pick = doc.getElementById('pickDate');
@@ -1260,16 +1296,20 @@ input,textarea,select{max-width:100%}
         try { await Promise.race([doc.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]); } catch (e) { /* 무시 */ }
       }
     });
-    const cw = Math.min(SHOT_OUT, canvas.width);
-    const ch = Math.round(canvas.height * cw / canvas.width);
-    const pad = 24;
+    const pad = A4_PAD;
+    // 판형 비율을 유지한 채 A4 한 장 안에 들어가도록 축소(넘칠 때만 줄고, 잘리지 않는다)
+    const fit = Math.min(A4_IN_W / canvas.width, A4_IN_H / canvas.height);
+    const drawW = Math.round(canvas.width * fit);
+    const drawH = Math.round(canvas.height * fit);
+    const dx = pad + Math.floor((A4_IN_W - drawW) / 2);   // 가로 가운데
+    const dy = pad + Math.floor((A4_IN_H - drawH) / 2);   // 세로 가운데(위아래 여백 균형)
     const out = document.createElement('canvas');
-    out.width = cw + pad * 2;
-    out.height = ch + pad * 2;
+    out.width = A4_W;
+    out.height = A4_H;
     const ctx = out.getContext('2d');
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#F3F0E8'; ctx.fillRect(0, 0, out.width, out.height);
-    ctx.drawImage(canvas, pad, pad, cw, ch);
+    ctx.drawImage(canvas, dx, dy, drawW, drawH);
     // 신문 같은 2중 테두리 (바깥 3px + 안쪽 1px)
     ctx.strokeStyle = '#1C1917';
     ctx.lineWidth = 3;
