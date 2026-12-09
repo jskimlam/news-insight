@@ -130,7 +130,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 swipe.setRefreshing(false);
-                if (request.isMainFrame() && !errorToastShown) {
+                if (request.isForMainFrame() && !errorToastShown) {
                     errorToastShown = true;
                     toast("네트워크 연결을 확인한 뒤 ↻ 새로고침을 눌러 주세요.");
                 }
