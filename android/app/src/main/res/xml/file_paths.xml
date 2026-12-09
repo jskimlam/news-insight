@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 공유 시트로 넘길 파일 위치: 앱 캐시 / files 안만 허용 -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="shared" path="shared/"/>
+    <files-path name="files" path="."/>
+</paths>

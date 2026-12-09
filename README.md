@@ -8,6 +8,7 @@
 |---|---|
 | `index.html` | 화면 전체. GitHub Pages로 공개합니다. |
 | `apps-script/Code.gs` | 구글시트와 화면을 잇는 API. 구글시트에 붙여넣어 사용합니다. (이 파일은 백업본) |
+| `android/` | 안드로이드 앱(`LAM INSIGHT NEW`, WebView). APK는 GitHub Releases `apk-v1.0.0`에 있습니다. |
 | 구글시트 `케미칼 뉴스 인사이트 DB` | 기사 원장. 월별 탭(`2026-11`)으로 쌓입니다. |
 
 ## 처음 한 번 설치하는 순서
@@ -83,6 +84,16 @@ const API_URL = 'PASTE_YOUR_WEB_APP_URL_HERE';
 - PC는 누르는 즉시 클립보드 복사 + PNG 저장 + 안내가 한 번에 됩니다.
 - 휴대폰(안드로이드 크롬·삼성 인터넷·인앱 브라우저·PWA)은 캡처가 끝나면 미리보기 창이 뜹니다. 자동 다운로드는 누른 동작이 만료되어 막히기 때문입니다. 창에서 `📥 이미지 저장`(누른 순간 다운로드), `📤 공유하기`(안드로이드 공유 시트로 갤러리·카카오톡·메일), `📋 복사`(클립보드 이미지), `✕ 닫기` 중에 고르면 되고, 미리보기 이미지를 길게 눌러 저장해도 됩니다.
 - 캡처 도구(html2canvas)는 처음 누를 때 CDN에서 한 번만 받아 옵니다. 오프라인이면 찍히지 않고 안내가 뜹니다.
+
+## 안드로이드 앱 (LAM INSIGHT NEW)
+
+같은 화면을 폰 앱으로도 씁니다. 앱은 `https://jskimlam.github.io/news-insight/`를 WebView로 띄우므로, 웹을 고치면 앱도 그대로 최신이 됩니다(APK를 다시 만들 필요 없음).
+
+- 앱 이름 `LAM INSIGHT NEW`, 패키지 `com.jskimlam.newsinsight`, 버전 `1.0.0`.
+- 상단에 `LAM · INSIGHT NEW`와 `↻ 새로고침`이 있고, 화면을 아래로 당겨도 새로고침됩니다. 뒤로가기는 웹 기록을 따라갑니다.
+- `📷 1면 캡처` → 미리보기 창에서 `📥 이미지 저장`을 누르면 사진 앱의 `Pictures/LAM INSIGHT NEW` 폴더에 PNG로 저장됩니다(안드로이드 10 이상은 권한 없이 저장, 9 이하는 저장공간 권한을 한 번 요청).
+- `📤 공유하기`는 앱 안에서 항상 보이고, 누르면 안드로이드 공유 시트(카카오톡·메일·드라이브 등)가 열립니다. 웹뷰에서는 `navigator.share`가 막히므로 앱이 직접 `ACTION_SEND`로 넘깁니다.
+- 앱 빌드는 `android/` 폴더를 고쳐 `main`에 올리면 GitHub Actions(`.github/workflows/android-apk.yml`)가 APK를 만들어 Releases `apk-v1.0.0`에 올립니다. 손으로 돌리려면 Actions 탭에서 `Android APK > Run workflow`.
 
 ## 등록된 기사의 분류 수정
 

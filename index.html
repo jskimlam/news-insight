@@ -1299,6 +1299,32 @@ input,textarea,select{max-width:100%}
     try { if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true; } catch (e) { /* 무시 */ }
     return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
   }
+  // =====================================================================
+  // 9-2-1. 안드로이드 앱(APK) 연동
+  //   - window.AndroidBridge.saveImage / shareImage 로 저장·공유를 네이티브에 맡긴다
+  //   - 웹뷰 안에서는 <a download>와 navigator.share가 막히므로 앱 기능이 확실하다
+  // =====================================================================
+  function hasAndroidBridge() {
+    try {
+      return !!(window.AndroidBridge && typeof window.AndroidBridge.saveImage === 'function');
+    } catch (e) { return false; }
+  }
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      try {
+        const reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { reject(new Error('이미지를 읽지 못했습니다.')); };
+        reader.readAsDataURL(blob);
+      } catch (e) { reject(e); }
+    });
+  }
+  // 앱이 저장·공유 결과를 알려 줄 때 (없으면 무시)
+  window.__nativeShotDone = function (ok, action, message) {
+    const d = shotEl('shotDialog');
+    if (!d || !d.open || !message) return;
+    setShotMsg(message, ok ? 'ok' : 'err');
+  };
   let shotPreview = { url: '', blob: null, name: '' };
   function shotEl(id) { return document.getElementById(id); }
   function setShotMsg(text, kind) {
@@ -1319,13 +1345,14 @@ input,textarea,select{max-width:100%}
     shotPreview.blob = blob; shotPreview.name = name;
     shotPreview.url = URL.createObjectURL(blob);
     img.src = shotPreview.url;
-    // 이 브라우저가 쓸 수 있는 버튼만 보여 준다
+    // 이 브라우저가 쓸 수 있는 버튼만 보여 준다 (앱 안에서는 공유 버튼을 항상 노출)
+    const inApp = hasAndroidBridge();
     let canShare = false;
     try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: 'image/png' })] })); } catch (e) { canShare = false; }
-    const shareBtn = shotEl('shotShareBtn'); if (shareBtn) shareBtn.hidden = !canShare;
+    const shareBtn = shotEl('shotShareBtn'); if (shareBtn) shareBtn.hidden = inApp ? false : !canShare;
     const copyBtn = shotEl('shotCopyBtn');
     const canCopy = !!(navigator.clipboard && window.ClipboardItem);
-    if (copyBtn) { copyBtn.hidden = !canCopy; copyBtn.classList.toggle('wide', !canShare); }
+    if (copyBtn) { copyBtn.hidden = !canCopy; copyBtn.classList.toggle('wide', !(inApp || canShare)); }
     setShotMsg('');
     if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); }
     else { d.setAttribute('open', ''); d.classList.add('shot-fallback'); }
@@ -1345,6 +1372,7 @@ input,textarea,select{max-width:100%}
   function saveShotPreview() {
     const blob = shotPreview.blob, name = shotFileName();
     if (!blob) { setShotMsg('이미지가 없습니다. 다시 캡처해 주세요.', 'err'); return; }
+    if (hasAndroidBridge()) { saveShotInApp(blob, name); return; }   // 앱(APK)에서는 갤러리에 저장
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = name; a.rel = 'noopener'; a.style.display = 'none';
@@ -1352,10 +1380,41 @@ input,textarea,select{max-width:100%}
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
     setShotMsg('저장을 시작했습니다. 내 파일·사진 앱의 다운로드 폴더에서 확인하세요. (' + name + ')', 'ok');
   }
+  // 앱 안: PNG를 Base64로 앱에 넘겨 사진(갤러리) 폴더에 저장
+  function saveShotInApp(blob, name) {
+    setShotMsg('사진 앱에 저장하는 중…');
+    blobToBase64(blob).then(function (dataUrl) {
+      let message = '사진 앱의 LAM INSIGHT NEW 폴더에 저장했습니다. (' + name + ')', ok = true;
+      try {
+        const result = window.AndroidBridge.saveImage(dataUrl, name);
+        if (result) {
+          try {
+            const parsed = JSON.parse(String(result));
+            if (typeof parsed.ok === 'boolean') ok = parsed.ok;
+            if (parsed.message) message = parsed.message;
+          } catch (e) { /* 문자열이 아니면 기본 안내 유지 */ }
+        }
+      } catch (e) { ok = false; message = '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; }
+      setShotMsg(message, ok ? 'ok' : 'err');
+    }).catch(function () {
+      setShotMsg('이미지를 읽지 못했습니다. 다시 캡처해 주세요.', 'err');
+    });
+  }
   // 안드로이드 공유 시트로 바로 보내기
   async function shareShotPreview() {
     const blob = shotPreview.blob, name = shotFileName();
     if (!blob) { setShotMsg('이미지가 없습니다. 다시 캡처해 주세요.', 'err'); return; }
+    if (hasAndroidBridge()) {                                       // 앱 안: 네이티브 공유 시트(ACTION_SEND)
+      try {
+        const dataUrl = await blobToBase64(blob);
+        setShotMsg('공유 화면을 여는 중…');
+        window.AndroidBridge.shareImage(dataUrl, name);
+        setShotMsg('공유할 앱을 골라 주세요.', 'ok');
+      } catch (e) {
+        setShotMsg('공유하지 못했습니다. [📥 이미지 저장]을 눌러 주세요.', 'err');
+      }
+      return;
+    }
     try {
       const file = new File([blob], name, { type: 'image/png' });
       if (!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }))) {
@@ -1373,12 +1432,20 @@ input,textarea,select{max-width:100%}
   async function copyShotPreview() {
     const blob = shotPreview.blob;
     if (!blob) { setShotMsg('이미지가 없습니다. 다시 캡처해 주세요.', 'err'); return; }
-    if (!(navigator.clipboard && window.ClipboardItem)) { setShotMsg('이 브라우저에서는 복사를 쓸 수 없습니다. [📥 이미지 저장]을 눌러 주세요.', 'err'); return; }
+    const inApp = hasAndroidBridge();
+    if (!(navigator.clipboard && window.ClipboardItem)) {
+      setShotMsg(inApp
+        ? '이 앱에서는 클립보드 복사를 쓸 수 없습니다. [📥 이미지 저장]으로 저장한 뒤 사진 앱에서 공유해 주세요.'
+        : '이 브라우저에서는 복사를 쓸 수 없습니다. [📥 이미지 저장]을 눌러 주세요.', 'err');
+      return;
+    }
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       setShotMsg('이미지를 복사했습니다. 메일·메시지에 붙여넣으세요.', 'ok');
     } catch (e) {
-      setShotMsg('복사하지 못했습니다. 이미지를 길게 눌러 저장하거나 [📥 이미지 저장]을 눌러 주세요.', 'err');
+      setShotMsg(inApp
+        ? '이 앱에서는 이미지를 복사하지 못했습니다. [📥 이미지 저장] 또는 [📤 공유하기]를 이용해 주세요.'
+        : '복사하지 못했습니다. 이미지를 길게 눌러 저장하거나 [📥 이미지 저장]을 눌러 주세요.', 'err');
     }
   }
   // 버튼 하나로: PC는 클립보드 복사 + PNG 파일 저장, 모바일은 미리보기 모달

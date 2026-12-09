@@ -1,0 +1,55 @@
+// ================================================================
+// LAM INSIGHT NEW 앱 모듈 빌드 설정
+//  - GitHub Pages 웹앱(https://jskimlam.github.io/news-insight/)을 WebView로 띄우는 앱
+//  - 1면 캡처 이미지 저장(MediaStore)·공유(ACTION_SEND) 브리지 포함
+// ================================================================
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.jskimlam.newsinsight'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.jskimlam.newsinsight'
+        minSdk 26                       // 안드로이드 8.0 이상
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    // ------------------------------------------------------------
+    // 서명: GitHub Secrets(SIGNING_*)가 있으면 고정 키,
+    // 없으면 빌드 머신의 디버그 키로 서명한다.
+    // ------------------------------------------------------------
+    signingConfigs {
+        release {
+            def ksPath = System.getenv('SIGNING_KEYSTORE_PATH')
+            if (ksPath != null && new File(ksPath).exists()) {
+                storeFile file(ksPath)
+                storePassword System.getenv('SIGNING_STORE_PASSWORD')
+                keyAlias System.getenv('SIGNING_KEY_ALIAS')
+                keyPassword System.getenv('SIGNING_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            def ksPath = System.getenv('SIGNING_KEYSTORE_PATH')
+            def useRelease = (ksPath != null && new File(ksPath).exists())
+            signingConfig = useRelease ? signingConfigs.release : signingConfigs.debug
+        }
+        debug { debuggable true }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'                                  // FileProvider
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'      // 아래로 당겨 새로고침
+}
